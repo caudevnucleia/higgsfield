@@ -15,16 +15,23 @@ from higgsfield.internal.init import init
 import os
 
 
-def setup_environ_flags(rank):
+def setup_environ_flags(torch_version):
     """Environment flags for debugging purposes"""
 
     os.environ["TORCH_SHOW_CPP_STACKTRACES"] = str(1)
-    os.environ["NCCL_ASYNC_ERROR_HANDLING"] = str(1)
+    # PyTorch 2.2 renamed the ProcessGroupNCCL setting.
+    nccl_flag = "TORCH_NCCL_ASYNC_ERROR_HANDLING"
+    if torch_version < (2, 2):
+        nccl_flag = "NCCL_ASYNC_ERROR_HANDLING"
+    os.environ.setdefault(nccl_flag, "1")
 
 
 def setup(seed):
     import torch
     import torch.distributed as dist
+    from torch.torch_version import TorchVersion
+
+    setup_environ_flags(TorchVersion(torch.__version__))
 
     torch.cuda.manual_seed(seed)
     torch.manual_seed(seed)
@@ -32,13 +39,11 @@ def setup(seed):
     dist.init_process_group(backend="nccl")
 
     local_rank = int(os.environ["LOCAL_RANK"])
-    rank = int(os.environ["RANK"])
     world_size = int(os.environ["WORLD_SIZE"])
 
     if dist.is_initialized():
         torch.cuda.set_device(local_rank)
         torch.cuda.empty_cache()
-        setup_environ_flags(rank)
 
 
 @click.command("run")
