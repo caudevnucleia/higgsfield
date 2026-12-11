@@ -1,36 +1,43 @@
-name: Basic Init Smoketest
+name: Installation smoke test
 
 on:
   push:
-    branches:
-      - main
-      - dev
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   smoketest:
-    name: Smoketest
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v3
-      - name: Setup Python 3.8
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.8'
-      - name: Install higgsfield
+          python-version: '3.11'
+      - name: Build and install the wheel from this checkout
         run: |
-          git_hash=$(git rev-parse --short "$GITHUB_SHA")
-          python -m pip install git+https://github.com/higgsfield/higgsfield.git@$git_hash
-      - name: Run smoketest
+          python -m pip wheel --no-deps --wheel-dir dist .
+          python -m pip install dist/*.whl
+          python -m pip check
+      - name: Check CLI and generated workflows
+        working-directory: ${{ runner.temp }}
         run: |
-          mkdir -p /tmp/smoketest && cd /tmp/smoketest
-
-          higgsfield init some_project
-          cd some_project
-
+          higgsfield --help
+          higgsfield init smoke_project
+          cd smoke_project
           git init
-          git remote add origin git@github.com:user/project.git
-
+          git remote add origin git@github.com:example/smoke-project.git
           higgsfield build-experiments
-
-          # TODO: compare the generated files.
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+          workflows = list(Path('.github/workflows').glob('*.yml'))
+          assert workflows, 'No workflow files generated'
+          for workflow in workflows:
+              document = yaml.safe_load(workflow.read_text())
+              assert document.get('jobs'), workflow
+          print(f'Validated {len(workflows)} generated workflow files')
+          PY
